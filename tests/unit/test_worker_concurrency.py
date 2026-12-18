@@ -321,6 +321,25 @@ async def test_retrieved_policy_is_injected_into_judge_context() -> None:
 
 
 @pytest.mark.asyncio
+async def test_no_caller_supplied_field_reaches_the_trusted_reference_block() -> None:
+    """The judges' system prompt treats <reference_context> as trusted, so only
+    server-side data goes there; the caller's request_id was an unscanned
+    injection channel (2026-12-18 security audit, F4). The claim itself is still
+    in <untrusted_data> through action_args."""
+    message = _make_message(BODY)
+    db_session = _make_db_session()
+
+    with _pipeline(retrieved_policy="Refunds are issued within 30 days.") as mocks:
+        from src.worker.worker import process_message
+        await process_message(message, db_session)
+
+    judge_context = mocks["judge"].await_args.kwargs["context"]
+    assert set(judge_context) <= {"retrieved_policy", "evidence"}
+    assert BODY["request_id"] not in repr(judge_context)
+    assert mocks["judge"].await_args.kwargs["action_args"]["request_id"] == BODY["request_id"]
+
+
+@pytest.mark.asyncio
 async def test_retrieval_failure_fails_open_and_does_not_block_processing() -> None:
     """A retrieval/embeddings outage must never block transaction processing
     (same fail-open principle as prompt_guard.py's guard check)."""

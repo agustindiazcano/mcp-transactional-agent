@@ -159,7 +159,10 @@ async def process_message(message: Any, db_session: AsyncSession) -> None:
             # seconds. The final write opens its own transaction.
             await db_session.rollback()
 
-            judge_context: dict[str, Any] = {"request_id": request_id}
+            # Only server-side data: the judges' system prompt treats this block as
+            # trusted. The claim (request_id included) reaches them as untrusted
+            # data through action_args.
+            judge_context: dict[str, Any] = {}
             if retrieved_policy:
                 judge_context["retrieved_policy"] = retrieved_policy
 
