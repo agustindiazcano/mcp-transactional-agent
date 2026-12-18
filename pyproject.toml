@@ -21,7 +21,10 @@ dependencies = [
     "langchain-core",
     "langchain-google-genai",
     "langchain-groq",
-    "mcp",
+    # The worker relies on mcp 2.x internals: its SSE client raises httpx2 errors
+    # (src/worker/mcp_client.py) and hangs on a rejected POST (CLAUDE.md Section 4).
+    "mcp>=2.2,<3",
+    "httpx2",
     "aio-pika",
     # [asyncio] declares greenlet, which the async engine needs: SQLAlchemy 2.1
     # stopped installing it by default. Capped at 2.0 until 2.1 is tested.

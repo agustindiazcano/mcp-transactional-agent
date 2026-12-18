@@ -8,7 +8,7 @@ between attempts. Used by the refund executor and the evidence fetch.
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
+import httpx2
 import pytest
 from mcp import types
 
@@ -71,15 +71,17 @@ async def test_exhausted_retries_raise_mcp_call_error_naming_the_tool() -> None:
     mock_sleep.assert_awaited_once_with(0.25)
 
 
-def _http_error(status: int) -> httpx.HTTPStatusError:
-    request = httpx.Request("POST", "http://mcp_server:8080/messages/")
-    return httpx.HTTPStatusError(
-        f"{status}", request=request, response=httpx.Response(status, request=request)
+def _http_error(status: int) -> httpx2.HTTPStatusError:
+    """The error the MCP SDK really raises: mcp 2.x's SSE client is built on httpx2,
+    whose HTTPStatusError is not a subclass of httpx's (verified 2026-12-18)."""
+    request = httpx2.Request("POST", "http://mcp_server:8080/messages/")
+    return httpx2.HTTPStatusError(
+        f"{status}", request=request, response=httpx2.Response(status, request=request)
     )
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [401, 403, 404, 422])
+@pytest.mark.parametrize("status", [401, 403, 422])
 async def test_a_4xx_rejection_is_not_retried(status: int) -> None:
     """The boundary's 4xx can't succeed on a retry, and each retry spends rate-limit quota."""
     call_tool = AsyncMock(side_effect=ExceptionGroup("tg", [_http_error(status)]))
@@ -98,7 +100,8 @@ async def test_a_4xx_rejection_is_not_retried(status: int) -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [408, 429, 500, 503])
+# 404 is "Could not find session": transient after an MCP server restart, so retry it.
+@pytest.mark.parametrize("status", [404, 408, 429, 500, 503])
 async def test_a_transient_http_status_is_still_retried(status: int) -> None:
     call_tool = AsyncMock(side_effect=ExceptionGroup("tg", [_http_error(status)]))
 
