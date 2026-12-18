@@ -8,7 +8,8 @@ locals {
 
   secret_readers = {
     worker      = { member = google_service_account.worker.member, secrets = ["database-url", "rabbitmq-url", "groq-api-key", "mcp-client-token"] }
-    gateway     = { member = google_service_account.gateway.member, secrets = ["database-url", "rabbitmq-url"] }
+    gateway     = { member = google_service_account.gateway.member, secrets = ["database-url", "rabbitmq-url", "gateway-read-api-key"] }
+    dashboard   = { member = google_service_account.dashboard.member, secrets = ["gateway-read-api-key"] }
     mcp_server  = { member = google_service_account.mcp_server.member, secrets = ["database-url", "mcp-clients-json"] }
     sweeper     = { member = google_service_account.sweeper.member, secrets = ["database-url", "rabbitmq-url"] }
     seed_orders = { member = google_service_account.seed_orders.member, secrets = ["database-url"] }

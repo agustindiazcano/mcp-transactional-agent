@@ -88,10 +88,10 @@ One service account per workload, so each one's access is granted and revoked se
 | Service account | Used by | Project roles | Secrets it can read |
 |---|---|---|---|
 | `worker-sa` | worker pool | `aiplatform.user`, `cloudsql.client` | `database-url`, `rabbitmq-url`, `groq-api-key`, `mcp-client-token` |
-| `gateway-sa` | gateway | `cloudsql.client` | `database-url`, `rabbitmq-url` |
+| `gateway-sa` | gateway | `cloudsql.client` | `database-url`, `rabbitmq-url`, `gateway-read-api-key` |
 | `mcp-server-sa` | mcp-server | `cloudsql.client` | `database-url`, `mcp-clients-json` |
 | `sweeper-sa` | sweeper pool | `cloudsql.client` | `database-url`, `rabbitmq-url` |
-| `dashboard-sa` | dashboard | none | none |
+| `dashboard-sa` | dashboard | none | `gateway-read-api-key` |
 | `migrate-sa` | `migrate` job | `cloudsql.client` | `database-url` |
 | `seed-orders-sa` | `seed-orders` job | `cloudsql.client` | `database-url` |
 | `ingest-kb-sa` | `ingest-knowledge-base` job | `aiplatform.user`, `cloudsql.client` | `database-url` |
@@ -99,7 +99,7 @@ One service account per workload, so each one's access is granted and revoked se
 
 `github-deployer-sa` can only be impersonated through Workload Identity Federation (`infra/cicd.tf`) by workflow runs on this repo's `main` branch. The identity pool accepts only this repo, matched by its numeric repository and owner IDs, not its name. No service account key exists for it.
 
-`dashboard-sa` has no roles on purpose: without its own service account, Cloud Run would run the dashboard as the default Compute service account, which has Editor on the whole project.
+`dashboard-sa` has no project roles on purpose: without its own service account, Cloud Run would run the dashboard as the default Compute service account, which has Editor on the whole project.
 
 ---
 
@@ -112,6 +112,7 @@ One service account per workload, so each one's access is granted and revoked se
 | `groq-api-key` | By hand | worker |
 | `mcp-client-token` | By hand (a random token for the cloud client `worker-cloud`) | worker |
 | `mcp-clients-json` | By hand (the MCP client registry: token hash + allowed tools), mounted as a file | mcp-server |
+| `gateway-read-api-key` | By hand (a random key, e.g. `python -c "import secrets; print(secrets.token_urlsafe(32))"`) | gateway, dashboard (interim access control for `GET /api/v1/transactions` until the gateway has a login; without a value the endpoint answers 503) |
 
 Rules:
 - Terraform owns each secret's container and who can read it. Values Terraform doesn't generate are added by hand, never through Terraform variables, so they never enter the state.

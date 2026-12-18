@@ -368,6 +368,7 @@ When refusing an action under this section, always state the correct alternative
 | `PROMPT_GUARD_THRESHOLD` | Prompt Guard malicious-probability score (Groq returns a float in [0, 1], not a label) at or above which a claim is blocked (default: 0.5) |
 | `MCP_SERVER_URL` | URL of the running MCP server |
 | `GATEWAY_URL` | Phase 4, dashboard side: base URL of the gateway API the Streamlit dashboard consumes (default: `http://localhost:8000`) |
+| `GATEWAY_READ_API_KEY` | Gateway and dashboard: shared key `GET /api/v1/transactions` requires in `X-API-Key`; interim control until the gateway has a login (2026-12-18 audit). Empty fails closed (503). Secret Manager `gateway-read-api-key` in the cloud |
 | `MAX_LLM_RETRIES` | Maximum retry count for LLM calls (default: 3) |
 | `CLAIM_TEXT_MAX_LENGTH` | Gateway: longest `claim_text` accepted; longer is a 422 (default: 2000) |
 | `MCP_CLIENTS_FILE` | Phase 1.B, server side: path to the client registry (`client_id`, token hash, allowed tools) |

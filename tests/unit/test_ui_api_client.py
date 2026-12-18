@@ -122,3 +122,20 @@ async def test_get_system_health_waits_longer_than_the_gateways_mcp_check() -> N
         await get_system_health()
 
     assert client_cls.call_args.kwargs["timeout"] > core_settings.MCP_HEALTH_TIMEOUT_SECONDS
+
+
+@pytest.mark.asyncio
+async def test_get_transactions_sends_the_read_api_key() -> None:
+    """The gateway's read API needs the shared key (2026-12-18 audit, F1)."""
+    from src.ui import api_client
+
+    response = httpx.Response(
+        200, json=[], request=httpx.Request("GET", "http://gateway/api/v1/transactions")
+    )
+    with (
+        patch.object(api_client.settings, "GATEWAY_READ_API_KEY", "k-123"),
+        patch("httpx.AsyncClient.get", return_value=response) as mock_get,
+    ):
+        await get_transactions(limit=10)
+
+    assert mock_get.call_args.kwargs["headers"] == {"X-API-Key": "k-123"}
