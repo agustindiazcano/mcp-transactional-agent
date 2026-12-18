@@ -1,11 +1,12 @@
 from datetime import datetime
-from typing import Any
+from typing import Annotated, Any
 from uuid import uuid4
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from src.core.config import settings
 from src.core.currency import Currency
+from src.core.field_types import FREE_TEXT_PATTERN, CentAmount, Identifier
 
 
 class ClaimRequest(BaseModel):
@@ -17,13 +18,29 @@ class ClaimRequest(BaseModel):
     COMPLETED. When present they carry the same limits the MCP boundary
     enforces, so an out-of-bounds refund fails here with a 422 rather than
     after the judges approve it.
+
+    Every string is bounded and restricted (src/core/field_types.py), and unknown
+    fields are rejected: everything here reaches a queue, a JSONB column and the
+    judges' prompts.
     """
 
-    user_id: str
-    claim_text: str = Field(max_length=settings.CLAIM_TEXT_MAX_LENGTH)
-    request_id: str = Field(default_factory=lambda: str(uuid4()))
-    order_id: str | None = Field(default=None, min_length=1)
-    amount: float | None = Field(default=None, gt=0, le=settings.REFUND_MAX_AMOUNT)
+    model_config = ConfigDict(extra="forbid")
+
+    user_id: Identifier
+    # Never empty: an empty claim used to skip the Prompt Guard, retrieval and the
+    # Front-Desk gate. Surrounding whitespace is trimmed before the length check.
+    claim_text: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True,
+            min_length=1,
+            max_length=settings.CLAIM_TEXT_MAX_LENGTH,
+            pattern=FREE_TEXT_PATTERN,
+        ),
+    ]
+    request_id: Identifier = Field(default_factory=lambda: str(uuid4()))
+    order_id: Identifier | None = None
+    amount: CentAmount | None = Field(default=None, le=settings.REFUND_MAX_AMOUNT)
     currency: Currency | None = None
 
 
