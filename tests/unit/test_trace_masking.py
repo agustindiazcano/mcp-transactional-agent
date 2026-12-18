@@ -1,5 +1,7 @@
+import time
 from types import MappingProxyType
 
+import pytest
 from langfuse.types import MaskOtelSpansParams, OtelSpanData, OtelSpanIdentifier
 
 from src.core.trace_masking import (
@@ -109,3 +111,36 @@ def test_mask_text_keeps_long_decimal_fractions():
 
 def test_mask_text_redacts_a_number_that_ends_a_sentence():
     assert mask_text("My card is 4111111111111111.") == f"My card is {NUMBER_REDACTED}."
+
+
+# ── ReDoS (2026-12-18 security audit, F5) ───────────────────────────────────
+# mask_text runs over every string attribute of every span on the exporter
+# thread, and Python's re holds the GIL: a quadratic regex on a long claim field
+# froze the worker (measured: 10k chars 1.5 s, 40k chars well over a minute).
+
+
+
+@pytest.mark.parametrize(
+    "hostile",
+    [
+        "a" * 50_000,  # email local part with no "@"
+        "a@" * 25_000,  # many "@" with no dotted domain
+        "a@b" * 15_000,
+        "\\" * 50_000,  # user_id field escaping
+        '\\"user_id' * 5_000,
+        "1 " * 25_000,  # long-number separators
+        "1-" * 25_000,
+    ],
+    ids=["no-at", "at-no-domain", "at-no-dot", "backslashes", "user-id-keys", "digit-space", "digit-dash"],
+)
+def test_mask_text_is_linear_on_hostile_input(hostile: str) -> None:
+    started = time.perf_counter()
+    mask_text(hostile)
+    assert time.perf_counter() - started < 0.5
+
+
+def test_mask_text_still_redacts_emails_inside_long_text() -> None:
+    text = "a" * 20_000 + " contact jane.doe+x@mail.example.com now"
+    masked = mask_text(text)
+    assert "jane.doe" not in masked
+    assert "[EMAIL_REDACTED]" in masked
