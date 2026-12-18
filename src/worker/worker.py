@@ -2,7 +2,8 @@ import json
 import logging
 from typing import Any
 
-from sqlalchemy import select
+from pydantic import ValidationError
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +12,7 @@ from src.agents.judge import evaluate_decision
 from src.agents.llm_factory import get_embeddings, get_llm, resolve_provider
 from src.agents.prompt_guard import GuardResult, scan_for_injection
 from src.agents.proposal import ClaimProposal
+from src.api.schemas import ClaimRequest
 from src.core.config import settings
 from src.core.currency import Currency
 from src.core.models import Transaction
@@ -26,6 +28,28 @@ from src.worker.refund_executor import (
 
 logger = logging.getLogger(__name__)
 
+# Terminal status for a claimed row whose pipeline raised: the Recovery Sweeper
+# only reclaims PROCESSING rows, so this ends the poison-message loop.
+PROCESSING_FAILED = "PROCESSING_FAILED"
+
+
+async def _mark_processing_failed(
+    db_session: AsyncSession, request_id: str, error: Exception
+) -> None:
+    """Close a claimed row after an unhandled pipeline error. Never raises: if the
+    DB is what failed, the row stays PROCESSING and the sweeper is the backstop."""
+    try:
+        await db_session.rollback()
+        await db_session.execute(
+            update(Transaction)
+            .where(Transaction.request_id == request_id)
+            .where(Transaction.status == "PROCESSING")
+            .values(status=PROCESSING_FAILED, judge_trail={"error": type(error).__name__})
+        )
+        await db_session.commit()
+    except Exception as mark_error:  # noqa: BLE001 -- best effort, logged below
+        logger.error(f"Could not mark {request_id!r} {PROCESSING_FAILED}: {mark_error!r}")
+
 
 async def process_message(message: Any, db_session: AsyncSession) -> None:
     """Process an incoming RabbitMQ message with strict concurrency control.
@@ -35,6 +59,7 @@ async def process_message(message: Any, db_session: AsyncSession) -> None:
     Final status write uses SELECT FOR UPDATE (pessimistic lock) to prevent
     concurrent updates to the same row.
     """
+    claimed_request_id: str | None = None
     try:
         body = json.loads(message.body.decode())
         request_id = body.get("request_id")
@@ -43,6 +68,12 @@ async def process_message(message: Any, db_session: AsyncSession) -> None:
             logger.warning("Message missing request_id")
             await safe_ack(message)
             return
+
+        # The queue is not a trust boundary: anyone with broker access can publish.
+        # Re-validate with the gateway's own schema before claiming anything, so a
+        # body the gateway would reject never gets a row the sweeper could recycle.
+        # A ValidationError goes to the handler below (NACK, requeue=False).
+        ClaimRequest.model_validate(body)
 
         # ── Step 1: Atomic INSERT claim ─────────────────────────────────────
         # The INSERT itself is the distributed lock. If two workers race on the
@@ -53,7 +84,8 @@ async def process_message(message: Any, db_session: AsyncSession) -> None:
             db_session.add(txn)
             await db_session.flush()   # send INSERT; raises IntegrityError on duplicate
             await db_session.commit()
-            logger.info(f"Transaction {request_id} claimed with status PROCESSING")
+            claimed_request_id = request_id
+            logger.info(f"Transaction {request_id!r} claimed with status PROCESSING")
         except IntegrityError:
             await db_session.rollback()
             logger.warning(
@@ -368,8 +400,13 @@ async def process_message(message: Any, db_session: AsyncSession) -> None:
 
             await safe_ack(message)
 
+    except ValidationError as e:
+        logger.error(f"Rejected an invalid message ({e.error_count()} errors), not claimed")
+        await safe_nack(message, requeue=False)
     except Exception as e:  # noqa: BLE001
-        logger.error(f"Error processing message: {e}")
+        logger.error(f"Error processing message: {e!r}")
+        if claimed_request_id is not None:
+            await _mark_processing_failed(db_session, claimed_request_id, e)
         await safe_nack(message, requeue=False)
 
 
