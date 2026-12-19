@@ -11,7 +11,7 @@ from src.core.database import get_engine, get_session_maker
 from src.core.repositories.order_repository import get_order as fetch_order
 from src.core.repositories.refund_repository import (
     list_refunds_for_user,
-    record_refund,
+    refund_within_order,
     summarize_refunds_for_user,
 )
 from src.mcp_server.security.client_registry import ClientRegistry
@@ -45,6 +45,11 @@ async def execute_refund(
     new and returns the refund already on file with status
     "already_executed", so a worker retry can never refund twice.
 
+    Never beyond the order: the refund must target an existing order, in its
+    currency, and fit in what it has left after earlier refunds, checked with
+    the order row locked. Otherwise nothing is recorded and the result is
+    `{"status": "rejected", "reason": ...}` (refund_repository.py).
+
     Business limits (amount <= REFUND_MAX_AMOUNT, currency restricted to
     Currency, no unknown fields, non-empty request_id) are enforced upstream,
     on the raw request, by MCPSecurityMiddleware against ExecuteRefundArgs --
@@ -53,15 +58,26 @@ async def execute_refund(
     (CLAUDE.md Section 5a-i, item 3).
     """
     async with _require_session_maker()() as session:
-        refund, created = await record_refund(
+        outcome = await refund_within_order(
             session,
             request_id=request_id,
             transaction_id=transaction_id,
             amount=amount,
             currency=currency,
         )
+    if outcome.refund is None:
+        # Nothing refunded: the caller (the worker) routes it to human review.
+        return {
+            "status": "rejected",
+            "reason": outcome.reason,
+            "request_id": request_id,
+            "transaction_id": transaction_id,
+            "amount": amount,
+            "currency": currency,
+        }
+    refund = outcome.refund
     return {
-        "status": "executed" if created else "already_executed",
+        "status": outcome.status,
         "refund_id": refund.id,
         "request_id": refund.request_id,
         "transaction_id": refund.transaction_id,

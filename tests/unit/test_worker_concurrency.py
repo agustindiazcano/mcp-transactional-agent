@@ -254,6 +254,34 @@ async def test_execution_failure_marks_execution_failed_and_dead_letters() -> No
 
 
 @pytest.mark.asyncio
+async def test_a_refund_the_tool_rejects_goes_to_human_review_not_completed() -> None:
+    """execute_refund re-checks the order's balance under a row lock (2026-12-18
+    security audit, F2). If a concurrent claim used it up after the evidence
+    check, the tool refuses: nothing was refunded, so the claim must not read
+    COMPLETED, and a human decides. The message is ACKed like any human review."""
+    rejected = {
+        "status": "rejected",
+        "reason": "exceeds_order",
+        "request_id": BODY["request_id"],
+        "transaction_id": BODY["order_id"],
+        "amount": 50.0,
+        "currency": "USD",
+    }
+    message = _make_message(BODY)
+    db_session = _make_db_session()
+
+    with _pipeline(executor_result=rejected):
+        from src.worker.worker import process_message
+        await process_message(message, db_session)
+
+    locked_row = _locked_row(db_session)
+    assert locked_row.status == "PENDING_HUMAN_REVIEW"
+    assert locked_row.judge_trail["execution"] == rejected
+    message.ack.assert_awaited_once()
+    message.nack.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_approved_claim_without_refund_details_goes_to_human_review() -> None:
     """Nothing to execute without an order and an amount: an approval alone
     must not be reported as COMPLETED."""

@@ -379,6 +379,10 @@ async def test_execute_refund_records_refund_and_returns_structured_result(db_en
 
     session_maker = get_session_maker(db_engine)
     create_app(registry=_test_registry(), session_maker=session_maker)
+    async with session_maker() as session:
+        await insert_orders_if_absent(
+            session, [{"order_id": "ord-1", "user_id": "dave", "amount": 100.0, "currency": "EUR"}]
+        )
 
     result = await execute_refund(
         request_id="req-tool-1", transaction_id="ord-1", amount=42.5, currency="EUR"
@@ -406,6 +410,10 @@ async def test_execute_refund_is_idempotent_by_request_id(db_engine):
 
     session_maker = get_session_maker(db_engine)
     create_app(registry=_test_registry(), session_maker=session_maker)
+    async with session_maker() as session:
+        await insert_orders_if_absent(
+            session, [{"order_id": "ord-2", "user_id": "dave", "amount": 10.0, "currency": "USD"}]
+        )
 
     first = await execute_refund(
         request_id="req-tool-2", transaction_id="ord-2", amount=10.0, currency="USD"
@@ -423,6 +431,33 @@ async def test_execute_refund_is_idempotent_by_request_id(db_engine):
             await session.execute(select(Refund).where(Refund.request_id == "req-tool-2"))
         ).scalars().all()
     assert len(rows) == 1
+
+
+@pytest.mark.asyncio
+async def test_execute_refund_rejects_a_refund_beyond_the_order(db_engine):
+    """The tool enforces the order invariant itself (2026-12-18 audit, F2):
+    nothing is recorded and the worker gets a structured rejection."""
+    from src.mcp_server.mcp_server import execute_refund
+
+    session_maker = get_session_maker(db_engine)
+    create_app(registry=_test_registry(), session_maker=session_maker)
+    await _seed_orders(session_maker)
+
+    result = await execute_refund(
+        request_id="req-tool-over", transaction_id="ord-t1", amount=80.01, currency="USD"
+    )
+
+    assert result == {
+        "status": "rejected",
+        "reason": "exceeds_order",
+        "request_id": "req-tool-over",
+        "transaction_id": "ord-t1",
+        "amount": 80.01,
+        "currency": "USD",
+    }
+    async with session_maker() as session:
+        rows = (await session.execute(select(Refund))).scalars().all()
+    assert rows == []
 
 
 async def _seed_orders(session_maker) -> None:

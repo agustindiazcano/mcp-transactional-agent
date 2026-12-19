@@ -317,7 +317,13 @@ async def process_message(message: Any, db_session: AsyncSession) -> None:
                             policy=McpCallPolicy.from_settings(),
                         )
                         refund.update(output=execution)
-                    final_status = "COMPLETED"
+                    # The tool re-checks the order's balance under a row lock and
+                    # refuses a refund a concurrent claim already used up: nothing
+                    # was refunded, so a human decides (ACKed like any review).
+                    if execution.get("status") == "rejected":
+                        final_status = "PENDING_HUMAN_REVIEW"
+                    else:
+                        final_status = "COMPLETED"
                 except RefundExecutionError as e:
                     execution = {"status": "failed", "error": str(e)}
                     final_status = "EXECUTION_FAILED"

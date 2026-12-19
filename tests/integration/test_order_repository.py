@@ -19,7 +19,7 @@ from src.core.models import Refund
 from src.core.repositories.order_repository import get_order, insert_orders_if_absent
 from src.core.repositories.refund_repository import (
     list_refunds_for_user,
-    record_refund,
+    refund_within_order,
     summarize_refunds_for_user,
 )
 
@@ -78,10 +78,10 @@ async def test_insert_orders_if_absent_is_idempotent(session: AsyncSession) -> N
 async def test_refund_history_is_scoped_to_the_user_and_newest_first(
     session: AsyncSession,
 ) -> None:
-    await record_refund(session, request_id="r1", transaction_id="ord-a1", amount=40.0, currency="USD")
-    await record_refund(session, request_id="r2", transaction_id="ord-a2", amount=30.0, currency="EUR")
-    await record_refund(session, request_id="r3", transaction_id="ord-b1", amount=55.0, currency="USD")
-    await record_refund(session, request_id="r4", transaction_id="ord-a3", amount=20.0, currency="USD")
+    await refund_within_order(session, request_id="r1", transaction_id="ord-a1", amount=40.0, currency="USD")
+    await refund_within_order(session, request_id="r2", transaction_id="ord-a2", amount=30.0, currency="EUR")
+    await refund_within_order(session, request_id="r3", transaction_id="ord-b1", amount=55.0, currency="USD")
+    await refund_within_order(session, request_id="r4", transaction_id="ord-a3", amount=20.0, currency="USD")
     # Make ordering unambiguous: r1 oldest, r4 newest.
     now = datetime.now(UTC)
     for offset, request_id in enumerate(["r1", "r2", "r4"]):
@@ -99,10 +99,10 @@ async def test_refund_history_is_scoped_to_the_user_and_newest_first(
 
 @pytest.mark.asyncio
 async def test_refund_summary_counts_all_and_totals_per_currency(session: AsyncSession) -> None:
-    await record_refund(session, request_id="r1", transaction_id="ord-a1", amount=40.0, currency="USD")
-    await record_refund(session, request_id="r2", transaction_id="ord-a2", amount=30.0, currency="EUR")
-    await record_refund(session, request_id="r4", transaction_id="ord-a3", amount=20.0, currency="USD")
-    await record_refund(session, request_id="r3", transaction_id="ord-b1", amount=55.0, currency="USD")
+    await refund_within_order(session, request_id="r1", transaction_id="ord-a1", amount=40.0, currency="USD")
+    await refund_within_order(session, request_id="r2", transaction_id="ord-a2", amount=30.0, currency="EUR")
+    await refund_within_order(session, request_id="r4", transaction_id="ord-a3", amount=20.0, currency="USD")
+    await refund_within_order(session, request_id="r3", transaction_id="ord-b1", amount=55.0, currency="USD")
 
     count, totals = await summarize_refunds_for_user(session, "alice")
 

@@ -6,32 +6,87 @@ refund history behind `get_refund_history`. `refunds` has no user_id: a
 refund's `transaction_id` is the order it refunded, so history by user is a
 join through `orders`.
 """
+from dataclasses import dataclass
 from decimal import Decimal
+from typing import Literal
 
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.core.models import Order, Refund
+from src.core.services.refund_invariant import refund_rejection
 
 
-async def record_refund(
+@dataclass(frozen=True)
+class RefundOutcome:
+    """What `refund_within_order` did. `refund` is None only when rejected."""
+
+    status: Literal["executed", "already_executed", "rejected"]
+    refund: Refund | None
+    reason: str | None = None
+
+
+async def _refund_for_request(session: AsyncSession, request_id: str) -> Refund | None:
+    result = await session.execute(select(Refund).where(Refund.request_id == request_id))
+    return result.scalar_one_or_none()
+
+
+async def refund_within_order(
     session: AsyncSession,
     *,
     request_id: str,
     transaction_id: str,
     amount: float,
     currency: str,
-) -> tuple[Refund, bool]:
-    """Record a refund at most once per `request_id`.
+) -> RefundOutcome:
+    """Record a refund at most once per `request_id`, and never beyond its order.
 
-    Returns `(refund, created)`. When a refund for `request_id` already
-    exists, nothing is written and the stored row is returned with
-    `created=False` -- even if the replayed arguments differ, since a replay
-    must never change what was actually refunded. INSERT ... ON CONFLICT DO
-    NOTHING makes this safe under concurrent calls too: exactly one INSERT
-    wins, without an application-level lock.
+    Idempotency first: a `request_id` already on file returns that refund as
+    "already_executed", even if the replayed arguments differ, so a retry or a
+    sweeper requeue can never change or repeat what was refunded.
+
+    Otherwise, in one transaction with the order row locked (SELECT ... FOR
+    UPDATE), the refund must pass `refund_rejection`: an existing order, its
+    currency, and room left after earlier refunds. The lock serializes claims
+    on the same order, so concurrent claims with different request_ids can't
+    each see the full balance (2026-12-18 security audit, F2). The request_id
+    is checked again under the lock, for a concurrent call with the same id.
     """
+    existing = await _refund_for_request(session, request_id)
+    if existing is not None:
+        await session.commit()
+        return RefundOutcome("already_executed", existing)
+
+    order = (
+        await session.execute(
+            select(Order).where(Order.order_id == transaction_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+
+    existing = await _refund_for_request(session, request_id)
+    if existing is not None:
+        await session.commit()
+        return RefundOutcome("already_executed", existing)
+
+    already_refunded = Decimal("0.00")
+    if order is not None:
+        total = await session.scalar(
+            select(func.sum(Refund.amount)).where(Refund.transaction_id == transaction_id)
+        )
+        already_refunded = Decimal(total) if total is not None else Decimal("0.00")
+
+    reason = refund_rejection(
+        order_amount=order.amount if order is not None else None,
+        order_currency=order.currency if order is not None else "",
+        already_refunded=already_refunded,
+        amount=Decimal(str(amount)),
+        currency=currency,
+    )
+    if reason is not None:
+        await session.rollback()
+        return RefundOutcome("rejected", None, reason)
+
     stmt = (
         insert(Refund)
         .values(
@@ -46,10 +101,10 @@ async def record_refund(
     inserted_id = (await session.execute(stmt)).scalar_one_or_none()
     await session.commit()
 
-    refund = (
-        await session.execute(select(Refund).where(Refund.request_id == request_id))
-    ).scalar_one()
-    return refund, inserted_id is not None
+    refund = await _refund_for_request(session, request_id)
+    if refund is None:  # unreachable: the row was inserted or already existed
+        raise RuntimeError(f"Refund for {request_id!r} vanished after its insert")
+    return RefundOutcome("executed" if inserted_id is not None else "already_executed", refund)
 
 
 async def list_refunds_for_user(
