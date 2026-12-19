@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.core.config import settings
 from src.core.currency import Currency
+from src.core.field_types import CentAmount, Identifier
 
 
 class ExecuteRefundArgs(BaseModel):
@@ -22,9 +23,9 @@ class ExecuteRefundArgs(BaseModel):
 
     # Idempotency key: the tool records at most one refund per request_id,
     # so a retried or redelivered call can never refund twice.
-    request_id: str = Field(min_length=1)
-    transaction_id: str = Field(min_length=1)
-    amount: float = Field(gt=0, le=settings.REFUND_MAX_AMOUNT)
+    request_id: Identifier
+    transaction_id: Identifier
+    amount: CentAmount = Field(le=settings.REFUND_MAX_AMOUNT)
     currency: Currency = Currency.USD
 
 
@@ -33,7 +34,7 @@ class ValidateFraudScoreArgs(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    user_id: str = Field(min_length=1)
+    user_id: Identifier
 
 
 class GetOrderArgs(BaseModel):
@@ -41,7 +42,7 @@ class GetOrderArgs(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    order_id: str = Field(min_length=1)
+    order_id: Identifier
 
 
 class GetRefundHistoryArgs(BaseModel):
@@ -50,7 +51,7 @@ class GetRefundHistoryArgs(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    user_id: str = Field(min_length=1)
+    user_id: Identifier
     limit: int = Field(default=20, ge=1, le=100)
 
 

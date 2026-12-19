@@ -40,5 +40,6 @@ def test_judge_inputs_mirror_the_worker() -> None:
     )
 
     assert args == {"request_id": "eval-1", "user_id": "u", "claim_text": "broken", "amount": 10.0}
-    assert context["request_id"] == "eval-1"
+    # Only server-side data in the reference block (2026-12-18 audit, F4).
+    assert "request_id" not in context
     assert "original payment method" in context["retrieved_policy"]

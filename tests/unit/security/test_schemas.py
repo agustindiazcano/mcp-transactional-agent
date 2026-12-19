@@ -109,3 +109,28 @@ def test_read_tools_are_validated_at_the_boundary():
     validation entirely, so every read tool must be registered there."""
     assert TOOL_ARG_SCHEMAS["get_order"] is GetOrderArgs
     assert TOOL_ARG_SCHEMAS["get_refund_history"] is GetRefundHistoryArgs
+
+
+# ── 2026-12-18 security audit: the boundary bounds identifiers and cents too ──
+
+
+@pytest.mark.parametrize("field", ["request_id", "transaction_id"])
+def test_execute_refund_args_bound_identifiers(field):
+    args = {"request_id": "req-1", "transaction_id": "txn-1", "amount": 10.0}
+    args[field] = "a" * 10_000
+    with pytest.raises(ValidationError):
+        ExecuteRefundArgs(**args)
+
+
+def test_execute_refund_args_reject_sub_cent_amount():
+    with pytest.raises(ValidationError):
+        ExecuteRefundArgs(request_id="req-1", transaction_id="txn-1", amount=0.004)
+
+
+def test_read_tool_args_bound_identifiers():
+    with pytest.raises(ValidationError):
+        GetOrderArgs(order_id="a" * 10_000)
+    with pytest.raises(ValidationError):
+        GetRefundHistoryArgs(user_id="a\x00b")
+    with pytest.raises(ValidationError):
+        ValidateFraudScoreArgs(user_id="a" * 10_000)

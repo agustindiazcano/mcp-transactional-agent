@@ -19,10 +19,11 @@ resource "google_secret_manager_secret_version" "database_url" {
 # with gcloud (7c), so it never enters the Terraform state.
 locals {
   manual_secrets = toset([
-    "rabbitmq-url",     # created by hand in step 5, imported below
-    "groq-api-key",     # worker: Judge 2 + Prompt Guard
-    "mcp-client-token", # worker: bearer token for the MCP server
-    "mcp-clients-json", # mcp_server: client registry (token hash + allowed tools)
+    "rabbitmq-url",         # created by hand in step 5, imported below
+    "groq-api-key",         # worker: Judge 2 + Prompt Guard
+    "mcp-client-token",     # worker: bearer token for the MCP server
+    "mcp-clients-json",     # mcp_server: client registry (token hash + allowed tools)
+    "gateway-read-api-key", # gateway + dashboard: X-API-Key for GET /api/v1/transactions
   ])
 }
 

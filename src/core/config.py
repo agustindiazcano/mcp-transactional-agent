@@ -91,6 +91,10 @@ class Settings(BaseSettings):
     # Gateway: longest claim_text accepted. Every claim triggers several LLM
     # calls, so unbounded text is a cost lever (docs/architecture/api_abuse_protection.md).
     CLAIM_TEXT_MAX_LENGTH: int = 2000
+    # Gateway: shared key the read API (GET /api/v1/transactions) requires in the
+    # X-API-Key header, held by the dashboard. Interim control until the gateway
+    # has a login (2026-12-18 security audit, F1). Empty fails closed (503).
+    GATEWAY_READ_API_KEY: str = ""
 
     # Recovery Sweeper Settings
     SWEEPER_INTERVAL_SECONDS: int = 300        # How often the sweeper polls (default 5 min)

@@ -53,7 +53,7 @@ All external API calls (LLM endpoints, MCP tool calls) must implement exponentia
 LLM instantiation must be abstracted behind a factory. The system must switch between Gemini, Vertex AI, Groq, OpenAI, or AWS Bedrock by changing the `LLM_PROVIDER` environment variable only, without any modification to business logic. `src/agents/llm_factory.py`'s `get_llm(provider=...)` already satisfies this at the code level; Phase 1.F (Section 5a-v) extends it past a static env var to per-request/per-judge selection and a hot-swappable global default.
 
 ### Only Deterministic Code Executes Write Tools
-No LLM ever calls a side-effecting MCP tool. Agents and judges propose and evaluate; the worker's deterministic code (`src/worker/refund_executor.py`) is the only caller of `execute_refund`, and only after the Double Judge approves. Every write tool must be idempotent by `request_id` (for `execute_refund`: the UNIQUE constraint on `refunds.request_id`), so a worker retry, a redelivered message, or a Recovery Sweeper requeue can never repeat a side effect.
+No LLM ever calls a side-effecting MCP tool. Agents and judges propose and evaluate; the worker's deterministic code (`src/worker/refund_executor.py`) is the only caller of `execute_refund`, and only after the Double Judge approves. Every write tool must be idempotent by `request_id` (for `execute_refund`: the UNIQUE constraint on `refunds.request_id`), so a worker retry, a redelivered message, or a Recovery Sweeper requeue can never repeat a side effect. A write tool also enforces its own business invariant instead of trusting the caller's earlier check: `execute_refund` refuses (`status: rejected`, nothing recorded) a refund on an unknown order, in another currency, or beyond what the order has left, checked with the order row locked (`refund_repository.refund_within_order`, rule in `src/core/services/refund_invariant.py`); the worker routes a rejection to `PENDING_HUMAN_REVIEW`.
 
 ### No Direct DB Access from the LLM Layer
 The agent layer must never import or reference any SQLAlchemy model, repository, or database connection. All data access must flow through MCP tool calls.
@@ -368,6 +368,7 @@ When refusing an action under this section, always state the correct alternative
 | `PROMPT_GUARD_THRESHOLD` | Prompt Guard malicious-probability score (Groq returns a float in [0, 1], not a label) at or above which a claim is blocked (default: 0.5) |
 | `MCP_SERVER_URL` | URL of the running MCP server |
 | `GATEWAY_URL` | Phase 4, dashboard side: base URL of the gateway API the Streamlit dashboard consumes (default: `http://localhost:8000`) |
+| `GATEWAY_READ_API_KEY` | Gateway and dashboard: shared key `GET /api/v1/transactions` requires in `X-API-Key`; interim control until the gateway has a login (2026-12-18 audit). Empty fails closed (503). Secret Manager `gateway-read-api-key` in the cloud |
 | `MAX_LLM_RETRIES` | Maximum retry count for LLM calls (default: 3) |
 | `CLAIM_TEXT_MAX_LENGTH` | Gateway: longest `claim_text` accepted; longer is a 422 (default: 2000) |
 | `MCP_CLIENTS_FILE` | Phase 1.B, server side: path to the client registry (`client_id`, token hash, allowed tools) |

@@ -29,15 +29,20 @@ NUMBER_REDACTED = "[NUMBER_REDACTED]"
 
 _PSEUDONYM_PREFIX = "usr_"
 _PSEUDONYM = re.compile(r"^usr_[0-9a-f]{12}$")
-_EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# Linear on any input (2026-12-18 security audit): a match may only start where a
+# run of local-part characters starts (the lookbehind), and the possessive "++"
+# never backtracks into a run. The old pattern retried every suffix of a long
+# run with no "@" -- quadratic, holding the GIL on the exporter thread.
+_EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]++@[\w-]++(?:\.[\w-]++)+")
 # 9 to 19 digits, optionally separated by spaces, dashes or brackets: phone
 # and card numbers. Dates (8 digits), UUID segments (bounded by letters or
 # dashes) and decimals (a dot next to a digit, e.g. the guard's 0.99895...
 # score) fall outside it; a sentence-ending dot does not.
 _LONG_NUMBER = re.compile(r"(?<![\w.-])\+?\(?\d(?:[ ()-]{0,2}\d){8,18}(?![\w-]|\.\d)")
-# A "user_id" JSON field at any escaping depth: the judges' prompt embeds the
-# claim as JSON, and the callback serializes that prompt as JSON again.
-_USER_ID_FIELD = re.compile(r'(\\*"user_id\\*"\s*:\s*\\*")([^"\\]*)(\\*")')
+# A "user_id" JSON field at any realistic escaping depth: the judges' prompt
+# embeds the claim as JSON, and the callback serializes that prompt as JSON again.
+# The depth is bounded (up to 8 backslashes) so a run of backslashes is linear.
+_USER_ID_FIELD = re.compile(r'(\\{0,8}"user_id\\{0,8}"\s*:\s*\\{0,8}")([^"\\]*)(\\{0,8}")')
 
 
 def pseudonymize_user_id(user_id: str) -> str:

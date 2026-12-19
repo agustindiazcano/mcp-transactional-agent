@@ -21,10 +21,15 @@ async def db_engine():
     await engine.dispose()
 
 
+READ_KEY = "integration-read-key"
+
+
 @pytest_asyncio.fixture
-async def async_client(db_engine) -> AsyncGenerator[AsyncClient, None]:
+async def async_client(db_engine, monkeypatch) -> AsyncGenerator[AsyncClient, None]:
     """Drives the app's real lifespan (which now also sets up the gateway's
-    own DB engine/session-maker), with RabbitMQ mocked as in test_api.py."""
+    own DB engine/session-maker), with RabbitMQ mocked as in test_api.py.
+    Sends the read-API key the transactions endpoint requires."""
+    monkeypatch.setattr(settings, "GATEWAY_READ_API_KEY", READ_KEY)
     with patch("src.api.main.aio_pika.connect_robust") as mock_connect_robust:
         mock_connection = AsyncMock()
         mock_channel = AsyncMock()
@@ -33,7 +38,9 @@ async def async_client(db_engine) -> AsyncGenerator[AsyncClient, None]:
 
         async with app.router.lifespan_context(app):
             transport = ASGITransport(app=app)
-            async with AsyncClient(transport=transport, base_url="http://test") as client:
+            async with AsyncClient(
+                transport=transport, base_url="http://test", headers={"X-API-Key": READ_KEY}
+            ) as client:
                 yield client
 
 

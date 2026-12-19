@@ -22,6 +22,11 @@ def test_alert_class_for_execution_failed() -> None:
     assert status_css_class("EXECUTION_FAILED") == "dashboard-status-alert"
 
 
+def test_alert_class_for_processing_failed() -> None:
+    """The pipeline raised after claiming the row; nobody retries it automatically."""
+    assert status_css_class("PROCESSING_FAILED") == "dashboard-status-alert"
+
+
 def test_alert_class_for_needs_clarification() -> None:
     """The Front-Desk has a question waiting on the user, same urgency tier
     as PENDING_HUMAN_REVIEW."""

@@ -7,7 +7,8 @@ strictly for alert states.
 Real Transaction.status values (worker.py): PROCESSING, COMPLETED,
 PENDING_HUMAN_REVIEW, NEEDS_CLARIFICATION (the Front-Desk has a question for
 the user, Phase 1.E), BLOCKED_MALICIOUS_PROMPT, EXECUTION_FAILED (approved,
-but the MCP refund call failed after every retry). There is no PENDING or
+but the MCP refund call failed after every retry), PROCESSING_FAILED (the
+pipeline raised after the claim, so the sweeper leaves it). There is no PENDING or
 REJECTED status -- a judge reject routes to PENDING_HUMAN_REVIEW, not a
 separate terminal state.
 """
@@ -24,6 +25,7 @@ ALERT_STATUSES = {
     "NEEDS_CLARIFICATION",
     "BLOCKED_MALICIOUS_PROMPT",
     "EXECUTION_FAILED",
+    "PROCESSING_FAILED",
 }
 
 CSS = f"""

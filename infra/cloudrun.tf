@@ -133,6 +133,15 @@ resource "google_cloud_run_v2_service" "gateway" {
           }
         }
       }
+      env {
+        name = "GATEWAY_READ_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.manual["gateway-read-api-key"].secret_id
+            version = "latest"
+          }
+        }
+      }
 
       volume_mounts {
         name       = "cloudsql"
@@ -352,6 +361,15 @@ resource "google_cloud_run_v2_service" "dashboard" {
       env {
         name  = "GATEWAY_URL"
         value = "https://gateway-${data.google_project.this.number}.${var.region}.run.app"
+      }
+      env {
+        name = "GATEWAY_READ_API_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = google_secret_manager_secret.manual["gateway-read-api-key"].secret_id
+            version = "latest"
+          }
+        }
       }
     }
   }

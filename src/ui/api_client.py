@@ -17,7 +17,9 @@ HEALTH_TIMEOUT_SECONDS = 15.0
 async def get_transactions(*, limit: int = 50) -> list[dict[str, Any]]:
     async with httpx.AsyncClient(timeout=5.0) as client:
         response = await client.get(
-            f"{settings.GATEWAY_URL}/api/v1/transactions", params={"limit": limit}
+            f"{settings.GATEWAY_URL}/api/v1/transactions",
+            params={"limit": limit},
+            headers={"X-API-Key": settings.GATEWAY_READ_API_KEY},
         )
         response.raise_for_status()
 

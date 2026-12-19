@@ -62,7 +62,7 @@ def policy_chunk(section: str) -> str:
 def judge_inputs(case_vars: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """(action_args, context) for a case, shaped like the worker's."""
     args = {field: case_vars[field] for field in CLAIM_FIELDS if case_vars.get(field) is not None}
-    context: dict[str, Any] = {"request_id": case_vars.get("request_id")}
+    context: dict[str, Any] = {}
     section = case_vars.get("policy_section")
     if section:
         context["retrieved_policy"] = policy_chunk(section)

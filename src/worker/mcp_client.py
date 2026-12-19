@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import httpx
+import httpx2
 from mcp import ClientSession, types
 from mcp.client.sse import sse_client
 
@@ -87,19 +88,26 @@ def describe_error(error: BaseException) -> str:
     return f"{type(error).__name__}: {error}"
 
 
-_RETRYABLE_CLIENT_ERRORS = frozenset({408, 429})
+# 404 is the SDK's "Could not find session", which an MCP server restart causes and
+# a fresh session (the next attempt) fixes, so it is retried too.
+_RETRYABLE_CLIENT_ERRORS = frozenset({404, 408, 429})
+# mcp 2.x's SSE client raises httpx2's HTTPStatusError, which is not a subclass of
+# httpx's; check both so an SDK that moves back to httpx keeps working.
+_HTTP_STATUS_ERRORS = (httpx2.HTTPStatusError, httpx.HTTPStatusError)
 
 
 def is_permanent_rejection(error: BaseException) -> bool:
     """True when the MCP boundary rejected the call with a 4xx a retry can't fix.
 
-    A 401/403/404/422 depends only on the request or the caller's identity, so
-    repeating it just spends rate-limit quota. 408 and 429 are transient. The
+    A 401/403/422 depends only on the request or the caller's identity, so
+    repeating it just spends rate-limit quota. 404 (unknown session), 408 and 429
+    are transient. Only an error raised while connecting reaches here: the SDK
+    logs and drops a failed POST, which the caller then sees as a read timeout. The
     SSE client wraps the HTTP error in an ExceptionGroup, so look at its leaves.
     """
     if isinstance(error, BaseExceptionGroup):
         return any(is_permanent_rejection(inner) for inner in error.exceptions)
-    if isinstance(error, httpx.HTTPStatusError):
+    if isinstance(error, _HTTP_STATUS_ERRORS):
         status = error.response.status_code
         return 400 <= status < 500 and status not in _RETRYABLE_CLIENT_ERRORS
     return False
